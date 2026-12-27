@@ -1,0 +1,19 @@
+.env
+
+.budget/
+/category_rules.json
+
+# Generated intermediate files, including any left at their legacy paths.
+intermediate/
+/transactions.csv
+*.review.csv
+*.review.batch.csv
+*.review.decisions.csv
+*.suggested_rules.json
+
+# Local exports, final upload CSV, and platform caches.
+.DS_Store
+__pycache__/
+/discover-sample/
+/psecu-sample/
+/upload_ready.csv
