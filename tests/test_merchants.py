@@ -31,6 +31,16 @@ class MerchantTests(unittest.TestCase):
             merchants.main()
         self.assertEqual(merchants.mappings(), {})
 
+    def test_reject_shared_or_hard_linked_database(self):
+        merchants.remember("MAPLE", "Dining")
+        self.db.chmod(0o644)
+        with self.assertRaisesRegex(ValueError, "private"):
+            merchants.mappings()
+        self.db.chmod(0o600)
+        (self.root / "copy").hardlink_to(self.db)
+        with self.assertRaisesRegex(ValueError, "hard-linked"):
+            merchants.remember("MAPLE", "Groceries")
+
     def test_normalization_and_priority(self):
         merchants.remember("MAPLE MARKET", "Groceries")
         rows = {name: (("PSECU", "", "", name), "Dining") for name in
