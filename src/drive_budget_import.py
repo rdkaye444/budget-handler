@@ -18,6 +18,7 @@ from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
 from budget_env import PROJECT_ROOT, load_env
+from merchants import apply_merchants
 from budget_ledger import LEDGER_PATH, open_ledger
 from combine_transactions import (
     DISCOVER_HEADER, PSECU_HEADER, discover_transaction, intermediate_path, parse_transactions, psecu_transaction,
@@ -115,13 +116,15 @@ def review_batch(ledger, rows, saved_decisions, rules_path, month):
     }
     pending = unresolved_transactions(transactions)
     record_regex_coverage("drive", month, len(rows), len(pending))
+    print(regex_coverage(len(rows), len(pending)))
+    merchant_ids = apply_merchants(transactions, categories)
+    pending = unresolved_transactions(transactions)
     decisions = {
         transaction_id: category for transaction_id, category in saved_decisions.items()
-        if transaction_id in pending and category in categories
+        if transaction_id in rows and category in categories
     }
-    print(regex_coverage(len(rows), len(pending)))
     if not pending.keys() - decisions.keys():
-        return transactions, decisions, categories
+        return transactions, decisions, categories, merchant_ids
 
     def save_decision(transaction_id, category):
         ledger.save_decision(transaction_id, category)
@@ -147,10 +150,12 @@ def review_batch(ledger, rows, saved_decisions, rules_path, month):
         transaction_id: (row, match_category(row, rules)) for transaction_id, row in rows.items()
     }
     pending = unresolved_transactions(transactions)
+    print(regex_coverage(len(rows), len(pending)))
+    merchant_ids = apply_merchants(transactions, categories)
+    pending = unresolved_transactions(transactions)
     if any(decisions.get(transaction_id) not in categories for transaction_id in pending):
         raise ValueError("some rows became unresolved during review. Rerun to review the remaining rows.")
-    print(regex_coverage(len(rows), len(pending)))
-    return transactions, decisions, categories
+    return transactions, decisions, categories, merchant_ids
 
 
 def require_budget_year(api, spreadsheet_id, month):
@@ -180,8 +185,8 @@ def run_import(drive, reader, writer, ledger, inbox_id, month, rules_path, outpu
     reviewed = review_batch(ledger, rows, decisions, rules_path, month)
     if reviewed is None:
         return 0
-    transactions, decisions, categories = reviewed
-    csv_rows = write_upload_csv(output, transactions, decisions, categories, rules_path)
+    transactions, decisions, categories, merchant_ids = reviewed
+    csv_rows = write_upload_csv(output, transactions, decisions, categories, rules_path, merchant_ids)
     print(f"Upload CSV ready at {output}.")
 
     folder_id, spreadsheet_name = load_budget_target(ENV_PATH)

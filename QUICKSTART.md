@@ -26,12 +26,26 @@ For a prior year, pass the full period to the parser, such as `python3 src/prepa
 | Key | Action |
 | --- | --- |
 | `c` | Choose a category |
+| `r` | Remember a merchant category locally after previewing matches |
 | `m` | Save a one-time category for this transaction |
 | `e` / `p` | Preview an exact-description or merchant-prefix rule. Enter `y` at the rule prompt to save it. |
 | `g` | Ask the agent for help with this transaction. If it suggests a rule, press `s` to preview it. |
 | `d` / `q` | Defer the row or quit review. Rerun the same command to resume. |
 
 The parser skips the review prompts if the saved rules or decisions already resolve the batch. Local review CSVs go in the Git-ignored `intermediate/` directory.
+
+## Remember a merchant
+
+Press `r`, choose a category if needed, and check the normalized name and affected rows. Only `y` saves the mapping. For example, `SP MAPLE CAFE` and `Maple Cafe #54` both match `MAPLE CAFE`. The match applies across Discover and PSECU, including other rows in this batch. Use `m` for stores where you buy different kinds of things.
+
+To list mappings or remove one using the name shown in the list, run these commands locally.
+
+```sh
+python3 src/merchants.py
+python3 src/merchants.py --forget "MAPLE CAFE"
+```
+
+Rerun the import after removing a mapping. Rows without another match will return to review. These changes do not edit transactions already uploaded.
 
 ## Finish the upload
 

@@ -25,7 +25,7 @@ Keep bank exports, generated CSVs, suggestion reports, and credentials out of Gi
 | 2 | Description regex and original bank category, optionally scoped to a source |
 | 3 | Source and original bank category |
 
-An original-category regex matches the whole bank category label. If rules at the highest matching priority disagree, the row goes to review. The final CSV preserves the bank label in `original_category` and records `REGEX` or `MANUAL` in `evaluator`. The reviewer can show an agent's explanation while you decide what to save.
+An original-category regex matches the whole bank category label. If rules at the highest matching priority disagree, the row goes to review. The final CSV preserves the bank label in `original_category` and records `MERCHANT`, `REGEX` or `MANUAL` in `evaluator`. The reviewer can show an agent's explanation while you decide what to save.
 
 ### Working files
 
@@ -95,3 +95,12 @@ Make a new copy of **Budgeting Template** in the configured Drive folder and giv
 ## Google Sheets template
 
 The `Transactions` tab receives appended rows. The `Monthly Rollup` tab groups amounts by transaction date and final category. Its year is in `A1`. Enter planned amounts in **Budgeted**. **Actual** is calculated, with debits negative and credits positive.
+
+
+## Private merchant lookup
+
+Both import workflows prioritize a valid one-time decision, then a remembered merchant, then regex rules. Local CSV decisions are used when supplied via `--decisions` or resumed during interactive review. Regex coverage measures the original regex matches independently of merchant assignments.
+
+The `r` action saves only a normalized merchant name and category after confirmation. Matching ignores case, repeated whitespace, common payment prefixes (SP, SQ *, PAYPAL *), trailing store numbers marked with # and trailing numbers of four or more digits separated by whitespace. The remaining name must match exactly. Review the preview carefully because different locations can share a name.
+
+SQLite creates `~/.local/share/budget-handler/merchants.sqlite3` on first save with owner-only access. The application refuses to store the table inside this project. The database is separate from the ledger and never exported or uploaded by the application. The normal transaction output still includes the original description, category and evaluator. Keep local exports and any database backups private.

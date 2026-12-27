@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import sys
 
+from merchants import mappings, merchant_key, remember
 from budget_env import PROJECT_ROOT
 from combine_transactions import INTERMEDIATE_DIRECTORY, intermediate_path, write_transactions
 from suggest_budget_category import suggest_category
@@ -250,9 +251,16 @@ def review_queue(path, rules_path, model, *, standalone=True):
 
 def review_transactions(rows, queue, categories, rules, rules_path, model, decisions, save_decision):
     reviewed = 0
+    defaults = mappings()
+
+    def resolved(tid):
+        row = rows[tid][0]
+        return (tid in decisions or defaults.get(merchant_key(row[3])) in categories
+                or match_category(row, rules) is not None)
+
     for transaction_id in queue:
         row, _ = rows[transaction_id]
-        if match_category(row, rules) is not None or transaction_id in decisions:
+        if resolved(transaction_id):
             continue
         source, date, _, description, original_category = row[:5]
         print(f"\n{ascii(description)} | {source} | {date} | Bank category: {ascii(original_category)}")
@@ -260,7 +268,7 @@ def review_transactions(rows, queue, categories, rules, rules_path, model, decis
         while True:
             if selected:
                 print(f"Selected category: {ascii(selected)}")
-            actions = "[c]ategory, [m]anual once, [e]xact rule, [p]refix rule, [g]et agent help"
+            actions = "[c]ategory, [m]anual once, [r]emember merchant, [e]xact rule, [p]refix rule, [g]et agent help"
             if suggestion is not None:
                 actions += ", [s]ee agent rule"
             action = input(f"{actions}, [d]efer, [q]uit: ").strip().lower()
@@ -282,13 +290,34 @@ def review_transactions(rows, queue, categories, rules, rules_path, model, decis
                 except (OSError, ValueError) as error:
                     print(f"Could not get agent help: {error}")
                 continue
-            if action not in ("m", "e", "p", "s") or (action == "s" and suggestion is None):
+            if action not in ("m", "r", "e", "p", "s") or (action == "s" and suggestion is None):
                 print("Choose one of the displayed letters.")
                 continue
             if selected is None:
                 selected = choose_category(list(categories), selected)
                 if selected is None:
                     continue
+            if action == "r":
+                key = merchant_key(description)
+                if not key or selected == "Uncategorized":
+                    print("Choose a specific merchant and category, or use a one-time decision.")
+                    continue
+                print(f"Remember {ascii(key)} as {ascii(selected)} across both banks?")
+                affected = []
+                for tid, (other, previous) in rows.items():
+                    if tid not in decisions and merchant_key(other[3]) == key:
+                        affected.append(tid)
+                        print(f"  {other[0]} {other[1]} {ascii(other[3])} (was {ascii(previous)})")
+                print("This overrides regex matches. Use manual once for mixed purchases.")
+                if input(f"Apply to {len(affected)} row(s) and future matches? [y/N]: ").strip().lower() != "y":
+                    continue
+                remember(key, selected)
+                defaults[key] = selected
+                for tid in affected:
+                    rows[tid] = (rows[tid][0], selected)
+                print("Remembered merchant locally.")
+                reviewed += 1
+                break
             if action == "m":
                 decisions[transaction_id] = selected
                 rows[transaction_id] = (row, selected)
@@ -337,7 +366,7 @@ def review_transactions(rows, queue, categories, rules, rules_path, model, decis
             break
 
     outstanding = sum(
-        match_category(rows[transaction_id][0], rules) is None and transaction_id not in decisions
+        not resolved(transaction_id)
         for transaction_id in queue
     )
     print(f"Reviewed {reviewed} transaction(s) this session. {outstanding} still unresolved.")

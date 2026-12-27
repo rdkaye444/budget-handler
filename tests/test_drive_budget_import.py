@@ -105,6 +105,7 @@ class DriveImportTest(unittest.TestCase):
     def setUp(self):
         temp = self.enterContext(tempfile.TemporaryDirectory())
         self.directory = Path(temp)
+        self.enterContext(patch("merchants.DATABASE", self.directory / "merchants.sqlite3"))
         self.history = self.directory / "regex_coverage.csv"
         self.enterContext(patch("prepare_budget_upload.COVERAGE_PATH", self.history))
         self.enterContext(patch.dict(os.environ, BUDGET_TEMPLATE_ID="test-template"))
@@ -169,6 +170,14 @@ class DriveImportTest(unittest.TestCase):
             history = list(csv.DictReader(stream))
         self.assertEqual([row["regex_matched"] for row in history], ["1", "1", "3", "1"])
         self.assertEqual([row["total"] for row in history], ["4", "4", "4", "1"])
+
+    def test_remember_merchant_preserves_manual_and_skips_repeat(self):
+        self.run_batch(["m", "2", "r", "1", "y", "m", "2", "n"])
+        self.assertEqual(self.run_batch(["n"]), (0, 1))
+        with self.output.open(newline="") as stream:
+            cafes = [(row["category"], row["evaluator"]) for row in csv.DictReader(stream)
+                     if row["description"] == "CAFE"]
+        self.assertCountEqual(cafes, [("Groceries", "MANUAL"), ("Dining", "MERCHANT")])
 
     def test_template_protection(self):
         from upload_budget_to_sheets import upload

@@ -12,6 +12,7 @@ import re
 import subprocess
 from tempfile import NamedTemporaryFile
 
+from merchants import apply_merchants
 from budget_env import PROJECT_ROOT
 from combine_transactions import (
     DISCOVER_HEADER,
@@ -227,7 +228,7 @@ def load_decisions(path, pending, categories):
             decisions[transaction_id] = category
     if missing := pending.keys() - decisions.keys():
         raise ValueError(f"{path}: missing category decisions for {len(missing)} transaction(s)")
-    return {transaction_id: decisions[transaction_id] for transaction_id in pending}
+    return decisions
 
 
 def unresolved_transactions(transactions):
@@ -255,12 +256,12 @@ def regex_coverage(total, unresolved):
     return f"Regex coverage: {matched}/{total} ({matched / total:.1%})."
 
 
-def write_upload_csv(output, transactions, decisions, categories, rules_path):
+def write_upload_csv(output, transactions, decisions, categories, rules_path, merchant_ids=()):
     upload = []
     changed = Counter()
     for transaction_id, (row, category) in transactions.items():
-        evaluator = "REGEX"
-        if category is None:
+        evaluator = "MERCHANT" if transaction_id in merchant_ids else "REGEX"
+        if transaction_id in decisions:
             evaluator = "MANUAL"
             category = decisions[transaction_id]
         if category not in categories:
@@ -277,7 +278,7 @@ def write_upload_csv(output, transactions, decisions, categories, rules_path):
     upload.sort(key=lambda row: row[1])
     write_transactions(output, upload, UPLOAD_HEADER)
     print(f"Wrote {len(upload)} transactions. Changed {sum(changed.values())} categories "
-          f"(REGEX: {changed['REGEX']}, MANUAL: {changed['MANUAL']}).")
+          f"(REGEX: {changed['REGEX']}, MERCHANT: {changed['MERCHANT']}, MANUAL: {changed['MANUAL']}).")
     return upload
 
 
@@ -328,6 +329,12 @@ def main():
         total = len(transactions)
         record_regex_coverage("local", args.month, total, len(pending))
         coverage = regex_coverage(total, len(pending))
+        merchant_ids = apply_merchants(transactions, categories)
+        pending = unresolved_transactions(transactions)
+        if args.interactive:
+            decisions_path = intermediate_path(args.output.with_suffix(REVIEW_SUFFIX)).with_suffix(DECISIONS_SUFFIX)
+            if decisions_path.is_file() and not pending:
+                args.decisions = decisions_path
         review_path = None
         if args.review_only:
             review_path = args.output
@@ -352,7 +359,8 @@ def main():
                 for transaction_id, row in pending.items()
             )
             batch = (
-                (*row[:4], category or "", *row[5:], transaction_id, "REGEX" if category is not None else "", "", row[4])
+                (*row[:4], category or "", *row[5:], transaction_id,
+                 "MERCHANT" if transaction_id in merchant_ids else "REGEX" if category is not None else "", "", row[4])
                 for transaction_id, (row, category) in transactions.items()
             )
             review_path.parent.mkdir(mode=0o700, exist_ok=True)
@@ -379,13 +387,15 @@ def main():
             transactions = load_batch(args.discover, args.psecu, rules, month=args.month)
             pending = unresolved_transactions(transactions)
             coverage = regex_coverage(len(transactions), len(pending))
+            merchant_ids = apply_merchants(transactions, categories)
+            pending = unresolved_transactions(transactions)
             if pending and not decisions_path.is_file():
                 raise ValueError("some transactions still need decisions. Rerun with --interactive.")
             if decisions_path.is_file():
                 args.decisions = decisions_path
 
         decisions = load_decisions(args.decisions, pending, categories) if args.decisions else {}
-        write_upload_csv(args.output, transactions, decisions, categories, args.rules)
+        write_upload_csv(args.output, transactions, decisions, categories, args.rules, merchant_ids)
         if args.interactive:
             print(f"Upload CSV ready at {args.output}. Checking Google Sheets for duplicates.", flush=True)
             try:
